@@ -4,6 +4,7 @@
 
 // Global variables
 let selectedFiles = [];
+let currentResults = null; // 🆕 Store current results for continue feature
 const API_BASE_URL = window.location.origin;
 
 // DOM Elements
@@ -17,6 +18,9 @@ const progressFill = document.getElementById('progressFill');
 const progressText = document.getElementById('progressText');
 const resultsSection = document.getElementById('resultsSection');
 const resultsContent = document.getElementById('resultsContent');
+const breakdownContent = document.getElementById('breakdownContent');
+const continueSection = document.getElementById('continueSection'); // 🆕
+const continueBtn = document.getElementById('continueBtn'); // 🆕
 
 // ============================================
 // Initialization
@@ -52,6 +56,14 @@ function setupEventListeners() {
 
     // Generate button
     generateBtn.addEventListener('click', generateTestCases);
+
+    // 🆕 Continue button
+    continueBtn.addEventListener('click', continueGeneration);
+
+    // 🆕 Tab switching
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', handleTabSwitch);
+    });
 
     // Prevent default drag behaviors
     ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
@@ -212,6 +224,9 @@ async function generateTestCases() {
 
         updateProgress(100, 'Hoàn thành!');
 
+        // 🆕 Store results for continue feature
+        currentResults = data;
+
         // Show results after a short delay
         setTimeout(() => {
             displayResults(data);
@@ -225,9 +240,198 @@ async function generateTestCases() {
     }
 }
 
+// ============================================
+// 🆕 CONTINUE GENERATION FEATURE
+// ============================================
+
+async function continueGeneration() {
+    if (!currentResults || !currentResults.results || currentResults.results.length === 0) {
+        alert('⚠️ Không có kết quả để tiếp tục!');
+        return;
+    }
+
+    const result = currentResults.results[0]; // Get first result
+
+    if (!result.success) {
+        alert('⚠️ Không thể tiếp tục từ kết quả lỗi!');
+        return;
+    }
+
+    // Hide continue section, show progress
+    continueSection.style.display = 'none';
+    progressSection.style.display = 'block';
+    continueBtn.disabled = true;
+
+    updateProgress(0, 'Đang chuẩn bị tiếp tục generate...');
+
+    try {
+        // Calculate how many more test cases needed
+        const remaining = result.estimated_total_needed - result.total_test_cases;
+        const nextBatch = Math.min(remaining, 90); // Generate up to 90 at a time
+
+        updateProgress(20, `Đang generate thêm ${nextBatch} test cases...`);
+
+        // For now, we'll re-upload the same file with higher target
+        const formData = new FormData();
+        selectedFiles.forEach(file => {
+            formData.append('files', file);
+        });
+        formData.append('target_count', result.total_test_cases + nextBatch);
+
+        const response = await fetch(`${API_BASE_URL}/api/generate-testcases`, {
+            method: 'POST',
+            body: formData
+        });
+
+        updateProgress(60, 'Đang xử lý kết quả...');
+
+        const data = await response.json();
+
+        updateProgress(100, 'Hoàn thành!');
+
+        // Update current results
+        currentResults = data;
+
+        // Show updated results
+        setTimeout(() => {
+            displayResults(data);
+            alert(`✅ Đã generate thêm ${nextBatch} test cases thành công!`);
+        }, 500);
+
+    } catch (error) {
+        console.error('Error continuing generation:', error);
+        progressSection.style.display = 'none';
+        continueSection.style.display = 'block';
+        alert(`❌ Lỗi khi tiếp tục: ${error.message}`);
+        continueBtn.disabled = false;
+    }
+}
+
 function updateProgress(percentage, text) {
     progressFill.style.width = `${percentage}%`;
     progressText.textContent = text;
+}
+
+// ============================================
+// 🆕 Tab Switching
+// ============================================
+
+function handleTabSwitch(e) {
+    const targetTab = e.target.dataset.tab;
+
+    // Remove active class from all tabs and contents
+    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+
+    // Add active class to clicked tab and corresponding content
+    e.target.classList.add('active');
+    document.getElementById(`tab-${targetTab}`).classList.add('active');
+}
+
+// ============================================
+// 🆕 Breakdown Display Functions
+// ============================================
+
+function displayBreakdown(results) {
+    let html = '';
+
+    results.forEach(result => {
+        if (result.success && result.batch_breakdown) {
+            const breakdown = result.batch_breakdown;
+
+            html += `
+                <div class="breakdown-item">
+                    <div class="breakdown-filename">📄 ${result.filename}</div>
+                    <div class="breakdown-total">
+                        <strong>Tổng số test cases:</strong> ${result.total_test_cases}
+                    </div>
+                    
+                    <div class="breakdown-batches">
+                        ${Object.entries(breakdown).map(([key, data]) => {
+                            if (data.count > 0) {
+                                return `
+                                    <div class="batch-card">
+                                        <div class="batch-header">
+                                            <span class="batch-name">${data.name}</span>
+                                            <span class="batch-percentage">${data.percentage}%</span>
+                                        </div>
+                                        <div class="batch-count">${data.count} test cases</div>
+                                        <div class="batch-bar">
+                                            <div class="batch-bar-fill" style="width: ${data.percentage}%"></div>
+                                        </div>
+                                    </div>
+                                `;
+                            }
+                            return '';
+                        }).join('')}
+                    </div>
+                    
+                    <div class="breakdown-chart">
+                        ${createPieChart(breakdown)}
+                    </div>
+                </div>
+            `;
+        }
+    });
+
+    if (html === '') {
+        html = '<div class="no-breakdown"><p>⚠️ Không có dữ liệu phân tích batch</p></div>';
+    }
+
+    breakdownContent.innerHTML = html;
+}
+
+function createPieChart(breakdown) {
+    // Simple CSS-based pie chart
+    const data = Object.values(breakdown).filter(d => d.count > 0);
+
+    if (data.length === 0) return '';
+
+    const colors = ['#667eea', '#f39c12', '#2ecc71'];
+    let cumulativePercentage = 0;
+
+    const gradientStops = data.map((item, index) => {
+        const start = cumulativePercentage;
+        cumulativePercentage += item.percentage;
+        const end = cumulativePercentage;
+
+        return `${colors[index]} ${start}% ${end}%`;
+    }).join(', ');
+
+    return `
+        <div class="pie-chart-container">
+            <div class="pie-chart" style="background: conic-gradient(${gradientStops})"></div>
+            <div class="pie-legend">
+                ${data.map((item, index) => `
+                    <div class="legend-item">
+                        <span class="legend-color" style="background: ${colors[index]}"></span>
+                        <span class="legend-text">${item.name}: ${item.count} (${item.percentage}%)</span>
+                    </div>
+                `).join('')}
+            </div>
+        </div>
+    `;
+}
+
+// ============================================
+// 🆕 Show/Hide Continue Section
+// ============================================
+
+function checkCoverageAndShowContinue(result) {
+    const coverageThreshold = 80; // Show continue if < 80%
+
+    if (result.coverage_percentage < coverageThreshold) {
+        const remaining = result.estimated_total_needed - result.total_test_cases;
+        const remainingPercentage = 100 - result.coverage_percentage;
+
+        document.getElementById('remainingCount').textContent = remaining;
+        document.getElementById('remainingPercentage').textContent = remainingPercentage.toFixed(1) + '%';
+
+        continueSection.style.display = 'block';
+        continueBtn.disabled = false;
+    } else {
+        continueSection.style.display = 'none';
+    }
 }
 
 function displayResults(data) {
@@ -245,6 +449,9 @@ function displayResults(data) {
 
     data.results.forEach(result => {
         if (result.success) {
+            // 🆕 Check if need to show continue button
+            checkCoverageAndShowContinue(result);
+
             html += `
                 <div class="result-item">
                     <div class="result-filename">📄 ${result.filename}</div>
@@ -254,12 +461,16 @@ function displayResults(data) {
                             <span class="stat-value">${result.total_test_cases}</span>
                         </div>
                         <div class="stat-item">
+                            <span class="stat-label">Estimated Total Needed</span>
+                            <span class="stat-value">${result.estimated_total_needed || 'N/A'}</span>
+                        </div>
+                        <div class="stat-item">
                             <span class="stat-label">Coverage</span>
-                            <span class="stat-value">${result.coverage_percentage}%</span>
+                            <span class="stat-value coverage-value ${result.coverage_percentage >= 80 ? 'coverage-good' : 'coverage-warning'}">${result.coverage_percentage}%</span>
                         </div>
                         <div class="stat-item">
                             <span class="stat-label">Worksheet</span>
-                            <span class="stat-value" style="font-size: 0.9rem;">${result.worksheet_name.substring(0, 20)}...</span>
+                            <span class="stat-value worksheet-name">${result.worksheet_name.substring(0, 30)}...</span>
                         </div>
                     </div>
                     <a href="${result.sheet_url}" target="_blank" class="result-link">
@@ -279,11 +490,15 @@ function displayResults(data) {
 
     resultsContent.innerHTML = html;
 
+    // 🆕 Display breakdown in second tab
+    displayBreakdown(data.results);
+
     // Clear selected files after successful generation
     if (data.success) {
-        selectedFiles = [];
-        renderSelectedFiles();
-        updateGenerateButton();
+        // Don't clear files anymore - keep for continue feature
+        // selectedFiles = [];
+        // renderSelectedFiles();
+        // updateGenerateButton();
     }
 }
 

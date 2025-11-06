@@ -302,3 +302,14 @@ def write_testcases_to_sheet(
     """
     service = GoogleSheetService(credentials_file, sheet_name)
     return service.write_test_cases(test_cases, worksheet_name, brd_filename)
+
+    def append_test_cases(
+        self,
+        test_cases: List[Dict],
+        worksheet_name: str,
+        start_id: int
+    ) -> Tuple[bool, str, Optional[str]]:
+        """
+        Append new test cases to existing worksheet
+        """
+        pass

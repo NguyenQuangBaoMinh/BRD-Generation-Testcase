@@ -18,10 +18,8 @@ class PDFExtractor:
     def extract_text_pypdf2(self, pdf_path: str) -> str:
         """
         Extract text using PyPDF2 library
-
         Args:
             pdf_path: Path to PDF file
-
         Returns:
             Extracted text content
         """
@@ -44,10 +42,8 @@ class PDFExtractor:
     def extract_text_pdfplumber(self, pdf_path: str) -> str:
         """
         Extract text using pdfplumber library (more accurate)
-
         Args:
             pdf_path: Path to PDF file
-
         Returns:
             Extracted text content
         """
@@ -129,7 +125,7 @@ class PDFExtractor:
         Returns:
             Cleaned text
         """
-        # Remove excessive blank lines (more than 2 consecutive)
+        # loại bỏ dòng trắng dư
         lines = text.split('\n')
         cleaned_lines = []
         blank_count = 0
@@ -145,10 +141,10 @@ class PDFExtractor:
 
         text = '\n'.join(cleaned_lines)
 
-        # Remove excessive spaces
+        # Xóa khoảng trắng thừa giữa các từ
         text = ' '.join(text.split())
 
-        # Restore line breaks
+        # Thêm ngắt dòng sau dấu chấm câu để câu rõ ràng
         text = text.replace('. ', '.\n')
 
         return text.strip()

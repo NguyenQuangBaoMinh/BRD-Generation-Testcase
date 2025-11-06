@@ -113,7 +113,7 @@ def generate_testcases():
                 print()
 
                 # Step 3: Extract text from PDF
-                print("Step 1/3: Extracting text from PDF...")
+                print("Step 1/4: Extracting text from PDF...")
                 success, brd_content, error = pdf_extractor.extract_text(filepath)
 
                 if not success:
@@ -141,8 +141,8 @@ def generate_testcases():
                 print()
 
                 # Step 4: Generate test cases using ChatGPT
-                print("Step 2/3: Generating test cases with ChatGPT...")
-                success, test_cases, error = chatgpt_service.generate_test_cases(
+                print("Step 2/4: Generating test cases with ChatGPT...")
+                success, test_cases, error, batch_breakdown = chatgpt_service.generate_test_cases(  # 🆕 Added batch_breakdown
                     brd_content,
                     target_count=target_count,
                     batch_mode=True
@@ -160,8 +160,27 @@ def generate_testcases():
 
                 print()
 
-                # Step 5: Write to Google Sheets
-                print("Step 3/3: Writing to Google Sheets...")
+                # Step 5: Estimate total test cases needed and calculate coverage
+                print("Step 3/4: Calculating test coverage...")
+                total_tests_needed = chatgpt_service.estimate_required_test_cases(
+                    brd_content,
+                    len(test_cases)
+                )
+
+                if total_tests_needed > 0:
+                    coverage_percentage = (len(test_cases) / total_tests_needed) * 100
+                    coverage_percentage = round(min(100, coverage_percentage), 1)
+                else:
+                    coverage_percentage = 100 if len(test_cases) > 0 else 0
+
+                print(f"📊 Coverage Analysis:")
+                print(f"   Generated: {len(test_cases)} test cases")
+                print(f"   Estimated needed: {total_tests_needed} test cases")
+                print(f"   Coverage: {coverage_percentage}%")
+                print()
+
+                # Step 6: Write to Google Sheets
+                print("Step 4/4: Writing to Google Sheets...")
                 worksheet_name = generate_worksheet_name(filename)
 
                 success, sheet_url, error = gsheet_service.write_test_cases(
@@ -184,21 +203,30 @@ def generate_testcases():
                 # Success!
                 cleanup_upload_file(filepath)
 
-                # Calculate coverage estimate
-                coverage_percentage = min(95, 40 + (len(test_cases) / target_count) * 50)
-
+                # ✅ FIXED: Use correct variable names
                 results.append({
                     'filename': filename,
                     'success': True,
                     'worksheet_name': worksheet_name,
                     'total_test_cases': len(test_cases),
                     'target_test_cases': target_count,
-                    'coverage_percentage': round(coverage_percentage, 1),
+                    'estimated_total_needed': total_tests_needed,  # ✅ ĐÚNG
+                    'coverage_percentage': coverage_percentage,
+                    'batch_breakdown': batch_breakdown,  # 🆕 THÊM BATCH BREAKDOWN
                     'sheet_url': sheet_url
                 })
 
                 print(f"\n{'=' * 70}")
                 print(f"✓ COMPLETED: {filename}")
+                print(f"  Test Cases Generated: {len(test_cases)}")
+                print(f"  Estimated Total Needed: {total_tests_needed}")
+                print(f"  Coverage: {coverage_percentage}%")
+                # 🆕 Print batch breakdown if available
+                if batch_breakdown:
+                    print(f"  Batch Breakdown:")
+                    for key, data in batch_breakdown.items():
+                        if data['count'] > 0:
+                            print(f"    • {data['name']}: {data['count']} ({data['percentage']}%)")
                 print(f"{'=' * 70}\n")
 
             except Exception as e:
@@ -217,7 +245,7 @@ def generate_testcases():
                 except:
                     pass
 
-        # Step 6: Return results
+        # Step 7: Return results
         response = {
             'success': all_success,
             'message': 'All files processed successfully' if all_success else 'Some files failed to process',
@@ -253,6 +281,23 @@ def get_config():
         }
     }), 200
 
+
+@brd_bp.route('/api/continue-generation', methods=['POST'])
+def continue_generation():
+    """
+    Continue generating test cases to reach coverage target
+
+    Request body:
+    {
+        "brd_filename": "...",
+        "brd_content": "...",
+        "current_count": 85,
+        "target_total": 320,
+        "worksheet_name": "...",
+        "existing_breakdown": {...}
+    }
+    """
+    pass
 
 @brd_bp.errorhandler(413)
 def request_entity_too_large(error):

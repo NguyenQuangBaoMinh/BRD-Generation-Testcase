@@ -1,0 +1,20 @@
+version: "3.9"
+
+services:
+  brd-testcase-api:
+    build: .
+    container_name: brd-testcase-api
+    restart: always
+    ports:
+      - "5001:5001"
+    env_file:
+      - .env
+    volumes:
+      - ./uploads:/app/uploads
+      - ./credentials:/app/credentials
+    networks:
+      - brd-network
+
+networks:
+  brd-network:
+    driver: bridge
